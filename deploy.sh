@@ -31,10 +31,11 @@ echo "==> 重启 $SERVICE"
 systemctl restart "$SERVICE"
 
 for i in $(seq 1 10); do
-  if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null; then
+  if curl -fs --max-time 2 "$HEALTH_URL" >/dev/null 2>&1; then
     echo "部署成功：$(git rev-parse --short HEAD)"
     exit 0
   fi
+  echo "等待服务就绪（第 $i 次）..." >&2
   sleep 1
 done
 
