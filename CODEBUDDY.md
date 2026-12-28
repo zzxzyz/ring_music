@@ -33,6 +33,12 @@ node --test --test-name-pattern="parseRange"   # 只跑单个用例
 - `data/songs.json`：歌曲数组，每项必填 `id`（仅小写字母/数字/连字符且唯一）、`title`、`file`；可选 `subtitle`、`tags`、`durationSeconds`、`ringtone: { file, durationSeconds }`。任一校验失败会导致服务启动失败。
 - `test/server.test.js`：使用 `node:test` + `node:assert/strict` 和全局 `fetch`；`before` 中通过 `createServer()` 在随机端口启动。测试断言了首页文案（如“彩铃铺子”“来电显示”、备案号、版权行、`29.5 秒`、canonical/OG 域名）、静态资源、安全头和单曲目录，调整这些内容时需同步更新测试。
 
+## 服务器信息
+
+- 服务器 IP：`175.178.196.224`
+- 线上源码目录：`/root/ring_music`
+- 关联域名：`music.ixriver.com`
+
 ## 上架/更换歌曲时的联动点
 
 1. 音频文件放项目内，更新 `data/songs.json`。
