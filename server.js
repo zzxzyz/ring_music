@@ -63,8 +63,28 @@ function contentDisposition(fileName, fallbackName) {
   return `attachment; filename="${safeFallback}"; filename*=UTF-8''${encodeRfc5987(fileName)}`;
 }
 
-function safeDownloadName(title) {
-  return `${String(title).replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')}.mp3`;
+function safeDownloadName(title, extension = 'mp3') {
+  return `${String(title).replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')}.${extension}`;
+}
+
+function resolveSongFile(file, songId, label) {
+  if (typeof file !== 'string' || !file) {
+    throw new Error(`歌曲 ${songId} 缺少 ${label}`);
+  }
+  const filePath = path.resolve(ROOT_DIR, file);
+  if (!filePath.startsWith(ROOT_DIR + path.sep)) {
+    throw new Error(`歌曲 ${songId} 的 ${label} 路径不合法`);
+  }
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    throw new Error(`找不到歌曲文件：${file}`);
+  }
+  if (!stat.isFile()) {
+    throw new Error(`歌曲路径不是文件：${file}`);
+  }
+  return { filePath, sizeBytes: stat.size };
 }
 
 function loadCatalog() {
@@ -86,22 +106,21 @@ function loadCatalog() {
     if (typeof entry.title !== 'string' || !entry.title.trim()) {
       throw new Error(`歌曲 ${entry.id} 缺少 title`);
     }
-    if (typeof entry.file !== 'string' || !entry.file) {
-      throw new Error(`歌曲 ${entry.id} 缺少 file`);
-    }
+    const source = resolveSongFile(entry.file, entry.id, 'file');
 
-    const filePath = path.resolve(ROOT_DIR, entry.file);
-    if (!filePath.startsWith(ROOT_DIR + path.sep)) {
-      throw new Error(`歌曲 ${entry.id} 的文件路径不合法`);
-    }
-    let stat;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      throw new Error(`找不到歌曲文件：${entry.file}`);
-    }
-    if (!stat.isFile()) {
-      throw new Error(`歌曲路径不是文件：${entry.file}`);
+    let ringtone = null;
+    if (entry.ringtone !== undefined && entry.ringtone !== null) {
+      if (typeof entry.ringtone !== 'object' || Array.isArray(entry.ringtone)) {
+        throw new Error(`歌曲 ${entry.id} 的 ringtone 必须是对象`);
+      }
+      const ringtoneFile = resolveSongFile(entry.ringtone.file, entry.id, 'ringtone.file');
+      ringtone = {
+        filePath: ringtoneFile.filePath,
+        sizeBytes: ringtoneFile.sizeBytes,
+        durationSeconds: Number.isFinite(entry.ringtone.durationSeconds) && entry.ringtone.durationSeconds > 0
+          ? Math.round(entry.ringtone.durationSeconds * 10) / 10
+          : 0,
+      };
     }
 
     return {
@@ -110,14 +129,15 @@ function loadCatalog() {
       subtitle: typeof entry.subtitle === 'string' ? entry.subtitle.trim() : '',
       tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === 'string' && tag.trim()).map((tag) => tag.trim()) : [],
       durationSeconds: Number.isFinite(entry.durationSeconds) && entry.durationSeconds > 0 ? entry.durationSeconds : 0,
-      filePath,
-      sizeBytes: stat.size,
+      filePath: source.filePath,
+      sizeBytes: source.sizeBytes,
+      ringtone,
     };
   });
 }
 
 function toPublicSong(song) {
-  return {
+  const payload = {
     id: song.id,
     title: song.title,
     subtitle: song.subtitle,
@@ -128,6 +148,13 @@ function toPublicSong(song) {
     downloadUrl: `/api/songs/${encodeURIComponent(song.id)}/download`,
     downloadFileName: safeDownloadName(song.title),
   };
+  if (song.ringtone) {
+    payload.ringtoneDownloadUrl = `/api/songs/${encodeURIComponent(song.id)}/ringtone`;
+    payload.ringtoneDownloadFileName = safeDownloadName(song.title, 'm4r');
+    payload.ringtoneDurationSeconds = song.ringtone.durationSeconds;
+    payload.ringtoneSizeBytes = song.ringtone.sizeBytes;
+  }
+  return payload;
 }
 
 function serveFile(req, res, filePath, { contentType, cacheControl, headers = {} }) {
@@ -177,17 +204,17 @@ function parseRange(rangeHeader, total) {
   return { start, end };
 }
 
-function serveAudio(req, res, song, { download }) {
-  const stat = fs.statSync(song.filePath);
+function serveAudio(req, res, { filePath, contentType, downloadName, fallbackName, download }) {
+  const stat = fs.statSync(filePath);
   const total = stat.size;
   const headers = {
     ...SECURITY_HEADERS,
-    'Content-Type': 'audio/mpeg',
+    'Content-Type': contentType,
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=3600',
   };
   if (download) {
-    headers['Content-Disposition'] = contentDisposition(safeDownloadName(song.title), `${song.id}.mp3`);
+    headers['Content-Disposition'] = contentDisposition(downloadName, fallbackName);
   }
 
   const rangeHeader = req.headers.range;
@@ -213,7 +240,7 @@ function serveAudio(req, res, song, { download }) {
       res.end();
       return;
     }
-    const stream = fs.createReadStream(song.filePath, { start, end });
+    const stream = fs.createReadStream(filePath, { start, end });
     stream.on('error', () => res.destroy());
     res.on('close', () => stream.destroy());
     stream.pipe(res);
@@ -228,7 +255,7 @@ function serveAudio(req, res, song, { download }) {
     res.end();
     return;
   }
-  const stream = fs.createReadStream(song.filePath);
+  const stream = fs.createReadStream(filePath);
   stream.on('error', () => res.destroy());
   res.on('close', () => stream.destroy());
   stream.pipe(res);
@@ -253,7 +280,7 @@ function createServer() {
         return;
       }
 
-      const songRoute = /^\/api\/songs\/([^/]+)\/(audio|download)$/.exec(pathname);
+      const songRoute = /^\/api\/songs\/([^/]+)\/(audio|download|ringtone)$/.exec(pathname);
       if (songRoute) {
         let songId;
         try {
@@ -267,7 +294,28 @@ function createServer() {
           sendJson(res, 404, { error: '未找到该铃声' });
           return;
         }
-        serveAudio(req, res, song, { download: songRoute[2] === 'download' });
+        const action = songRoute[2];
+        if (action === 'ringtone') {
+          if (!song.ringtone) {
+            sendJson(res, 404, { error: '该铃声暂无 iPhone 铃声版' });
+            return;
+          }
+          serveAudio(req, res, {
+            filePath: song.ringtone.filePath,
+            contentType: 'audio/mp4',
+            download: true,
+            downloadName: safeDownloadName(song.title, 'm4r'),
+            fallbackName: `${song.id}.m4r`,
+          });
+          return;
+        }
+        serveAudio(req, res, {
+          filePath: song.filePath,
+          contentType: 'audio/mpeg',
+          download: action === 'download',
+          downloadName: safeDownloadName(song.title),
+          fallbackName: `${song.id}.mp3`,
+        });
         return;
       }
 

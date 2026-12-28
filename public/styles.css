@@ -153,6 +153,16 @@ button {
   box-shadow: 2px 2px 0 var(--ink);
 }
 
+.btn-ringtone {
+  background: var(--lime);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.btn-ringtone:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
 .btn-listen .btn-play-icon {
   display: grid;
   place-items: center;
@@ -186,6 +196,12 @@ button {
 @media (hover: hover) {
   .btn-download:hover {
     background: #ff6840;
+    box-shadow: 6px 6px 0 var(--ink);
+    transform: translate(-2px, -2px);
+  }
+
+  .btn-ringtone:hover {
+    background: #e6fc7a;
     box-shadow: 6px 6px 0 var(--ink);
     transform: translate(-2px, -2px);
   }
@@ -967,6 +983,20 @@ button {
   border-left-color: #8ea51c;
 }
 
+.btn-guide-download {
+  width: 100%;
+  margin-bottom: 10px;
+  padding-inline: 18px;
+  font-size: 0.98rem;
+}
+
+.ringtone-meta {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
 .os-steps {
   display: flex;
   flex-direction: column;
@@ -1097,9 +1127,34 @@ button {
   box-shadow: 2px 2px 0 var(--lime);
 }
 
+.footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.btn-footer-ringtone {
+  margin-bottom: 4px;
+  color: var(--ink);
+  background: var(--lime);
+  border-color: var(--ink);
+  box-shadow: 5px 5px 0 var(--bone);
+}
+
+.btn-footer-ringtone:active {
+  box-shadow: 2px 2px 0 var(--bone);
+}
+
 @media (hover: hover) {
   .btn-footer:hover {
     box-shadow: 7px 7px 0 var(--lime);
+  }
+
+  .btn-footer.btn-footer-ringtone:hover {
+    background: #e6fc7a;
+    box-shadow: 7px 7px 0 var(--bone);
   }
 }
 
@@ -1434,6 +1489,12 @@ button {
 
   .footer-title {
     font-size: clamp(2.35rem, 11vw, 3.3rem);
+  }
+
+  .footer-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
   }
 
   .btn-footer {

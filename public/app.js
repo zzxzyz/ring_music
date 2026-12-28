@@ -38,6 +38,7 @@
   const plainTitle = $('[data-featured-title-plain]');
   const retryButton = $('[data-action="retry"]');
   const downloadLinks = $$('[data-download]');
+  const ringtoneMetaLabels = $$('[data-ringtone-meta]');
   const toastEl = $('#toast');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -104,15 +105,21 @@
     currentLabel.textContent = '00:00';
   }
 
+  function setLinkDisabled(link, disabled) {
+    if (disabled) {
+      link.setAttribute('aria-disabled', 'true');
+      link.setAttribute('tabindex', '-1');
+    } else {
+      link.removeAttribute('aria-disabled');
+      link.removeAttribute('tabindex');
+    }
+  }
+
   function setDownloadLinksDisabled(disabled) {
+    const hasRingtone = !disabled && Boolean(state.song && state.song.ringtoneDownloadUrl);
     downloadLinks.forEach((link) => {
-      if (disabled) {
-        link.setAttribute('aria-disabled', 'true');
-        link.setAttribute('tabindex', '-1');
-      } else {
-        link.removeAttribute('aria-disabled');
-        link.removeAttribute('tabindex');
-      }
+      const isRingtone = link.hasAttribute('data-download-ringtone');
+      setLinkDisabled(link, disabled || (isRingtone && !hasRingtone));
     });
   }
 
@@ -188,7 +195,25 @@
     progress.setAttribute('aria-label', `播放进度：${title}`);
 
     downloadLinks.forEach((link) => {
-      link.href = song.downloadUrl;
+      if (link.hasAttribute('data-download-ringtone')) {
+        if (song.ringtoneDownloadUrl) link.href = song.ringtoneDownloadUrl;
+        else link.removeAttribute('href');
+      } else {
+        link.href = song.downloadUrl;
+      }
+    });
+
+    const hasRingtone = Boolean(song.ringtoneDownloadUrl);
+    const ringtoneSeconds = Number(song.ringtoneDurationSeconds);
+    const ringtoneSize = Number(song.ringtoneSizeBytes);
+    ringtoneMetaLabels.forEach((label) => {
+      label.hidden = !hasRingtone;
+      if (!hasRingtone) return;
+      const secondsText = Number.isFinite(ringtoneSeconds) && ringtoneSeconds > 0
+        ? `${Number.isInteger(ringtoneSeconds) ? ringtoneSeconds : ringtoneSeconds.toFixed(1)} 秒`
+        : '30 秒内';
+      const sizeText = Number.isFinite(ringtoneSize) && ringtoneSize > 0 ? ` · ${formatSize(ringtoneSize)}` : '';
+      label.textContent = `M4R · ${secondsText}${sizeText}，下载后保存到「文件」。`;
     });
     setDownloadLinksDisabled(false);
     document.title = `彩铃铺子 · 把《${title}》设成来电铃声`;
@@ -329,7 +354,13 @@
       return;
     }
     if (state.mode === 'ready' && state.song) {
-      showToast(`已开始下载《${state.song.title}》MP3。下载完成后，按下面的方法设成铃声。`);
+      if (link.hasAttribute('data-download-ringtone')) {
+        const seconds = Number(state.song.ringtoneDurationSeconds);
+        const durationText = Number.isFinite(seconds) && seconds > 0 ? `（${seconds} 秒 M4R）` : '（M4R）';
+        showToast(`已开始下载《${state.song.title}》iPhone 铃声版${durationText}。下载完成后，按下面的方法用库乐队导入即可。`);
+      } else {
+        showToast(`已开始下载《${state.song.title}》MP3。下载完成后，按下面的方法设成铃声。`);
+      }
     }
   });
 

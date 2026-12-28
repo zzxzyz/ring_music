@@ -51,6 +51,8 @@ test('首页返回 HTML 并带基础安全响应头', async () => {
   assert.match(html, /粤ICP备2022100634号-1/);
   assert.match(html, /Copyright © 2026 - IXRIVER\. All Rights Reserved\. 版权所有/);
   assert.match(html, /\/app\.js/);
+  assert.match(html, /data-download-ringtone/);
+  assert.match(html, /29\.5 秒/);
 });
 
 test('静态资源可访问，且不能越权读取项目文件', async () => {
@@ -82,6 +84,11 @@ test('歌曲接口只返回已上架的一首歌曲', async () => {
   assert.equal(song.streamUrl, '/api/songs/niuma-richang/audio');
   assert.equal(song.downloadUrl, '/api/songs/niuma-richang/download');
   assert.equal(song.downloadFileName, '牛马日常.mp3');
+  assert.equal(song.ringtoneDownloadUrl, '/api/songs/niuma-richang/ringtone');
+  assert.equal(song.ringtoneDownloadFileName, '牛马日常.m4r');
+  assert.equal(song.ringtoneDurationSeconds, 29.5);
+  assert.ok(song.ringtoneDurationSeconds <= 30);
+  assert.ok(song.ringtoneSizeBytes > 0);
   assert.deepEqual(song.tags, ['魔性', '搞笑', '职场']);
 });
 
@@ -139,6 +146,28 @@ test('下载接口强制以中文文件名附件下载', async () => {
   assert.match(disposition, /^attachment;/);
   assert.match(disposition, /filename="niuma-richang\.mp3"/);
   assert.match(disposition, /filename\*=UTF-8''%E7%89%9B%E9%A9%AC%E6%97%A5%E5%B8%B8\.mp3/);
+});
+
+test('iPhone 铃声版以 m4r 附件下载并支持 Range', async () => {
+  const response = await fetch(`${baseUrl}${song.ringtoneDownloadUrl}`);
+  const body = Buffer.from(await response.arrayBuffer());
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/mp4');
+  assert.equal(response.headers.get('accept-ranges'), 'bytes');
+  assert.equal(Number(response.headers.get('content-length')), song.ringtoneSizeBytes);
+  assert.equal(body.length, song.ringtoneSizeBytes);
+  const disposition = response.headers.get('content-disposition');
+  assert.match(disposition, /^attachment;/);
+  assert.match(disposition, /filename="niuma-richang\.m4r"/);
+  assert.match(disposition, /filename\*=UTF-8''%E7%89%9B%E9%A9%AC%E6%97%A5%E5%B8%B8\.m4r/);
+
+  const range = await fetch(`${baseUrl}${song.ringtoneDownloadUrl}`, {
+    method: 'HEAD',
+    headers: { Range: 'bytes=0-9' },
+  });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get('content-range'), `bytes 0-9/${song.ringtoneSizeBytes}`);
+  assert.equal(range.headers.get('content-length'), '10');
 });
 
 test('未知歌曲、未知接口与不支持的请求方法返回正确状态码', async () => {
