@@ -150,7 +150,7 @@ function toPublicSong(song) {
   };
   if (song.ringtone) {
     payload.ringtoneDownloadUrl = `/api/songs/${encodeURIComponent(song.id)}/ringtone`;
-    payload.ringtoneDownloadFileName = safeDownloadName(song.title, 'm4r');
+    payload.ringtoneDownloadFileName = safeDownloadName(song.title, 'm4a');
     payload.ringtoneDurationSeconds = song.ringtone.durationSeconds;
     payload.ringtoneSizeBytes = song.ringtone.sizeBytes;
   }
@@ -304,8 +304,8 @@ function createServer() {
             filePath: song.ringtone.filePath,
             contentType: 'audio/mp4',
             download: true,
-            downloadName: safeDownloadName(song.title, 'm4r'),
-            fallbackName: `${song.id}.m4r`,
+            downloadName: safeDownloadName(song.title, 'm4a'),
+            fallbackName: `${song.id}.m4a`,
           });
           return;
         }

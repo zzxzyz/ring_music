@@ -213,7 +213,7 @@
         ? `${Number.isInteger(ringtoneSeconds) ? ringtoneSeconds : ringtoneSeconds.toFixed(1)} 秒`
         : '30 秒内';
       const sizeText = Number.isFinite(ringtoneSize) && ringtoneSize > 0 ? ` · ${formatSize(ringtoneSize)}` : '';
-      label.textContent = `M4R · ${secondsText}${sizeText}，下载后保存到「文件」。`;
+      label.textContent = `M4A · ${secondsText}${sizeText}，下载后保存到「文件」。`;
     });
     setDownloadLinksDisabled(false);
     document.title = `彩铃铺子 · 把《${title}》设成来电铃声`;
@@ -356,8 +356,8 @@
     if (state.mode === 'ready' && state.song) {
       if (link.hasAttribute('data-download-ringtone')) {
         const seconds = Number(state.song.ringtoneDurationSeconds);
-        const durationText = Number.isFinite(seconds) && seconds > 0 ? `（${seconds} 秒 M4R）` : '（M4R）';
-        showToast(`已开始下载《${state.song.title}》iPhone 铃声版${durationText}。下载完成后，按下面的方法用库乐队导入即可。`);
+        const durationText = Number.isFinite(seconds) && seconds > 0 ? `（${seconds} 秒 M4A）` : '（M4A）';
+        showToast(`已开始下载《${state.song.title}》iPhone 铃声版${durationText}。下载完成后，在「文件」里按下面的方法设为铃声。`);
       } else {
         showToast(`已开始下载《${state.song.title}》MP3。下载完成后，按下面的方法设成铃声。`);
       }

@@ -53,6 +53,8 @@ test('首页返回 HTML 并带基础安全响应头', async () => {
   assert.match(html, /\/app\.js/);
   assert.match(html, /data-download-ringtone/);
   assert.match(html, /29\.5 秒/);
+  assert.match(html, /用作铃声/);
+  assert.match(html, /库乐队/);
 });
 
 test('静态资源可访问，且不能越权读取项目文件', async () => {
@@ -85,7 +87,7 @@ test('歌曲接口只返回已上架的一首歌曲', async () => {
   assert.equal(song.downloadUrl, '/api/songs/niuma-richang/download');
   assert.equal(song.downloadFileName, '牛马日常.mp3');
   assert.equal(song.ringtoneDownloadUrl, '/api/songs/niuma-richang/ringtone');
-  assert.equal(song.ringtoneDownloadFileName, '牛马日常.m4r');
+  assert.equal(song.ringtoneDownloadFileName, '牛马日常.m4a');
   assert.equal(song.ringtoneDurationSeconds, 29.5);
   assert.ok(song.ringtoneDurationSeconds <= 30);
   assert.ok(song.ringtoneSizeBytes > 0);
@@ -148,7 +150,7 @@ test('下载接口强制以中文文件名附件下载', async () => {
   assert.match(disposition, /filename\*=UTF-8''%E7%89%9B%E9%A9%AC%E6%97%A5%E5%B8%B8\.mp3/);
 });
 
-test('iPhone 铃声版以 m4r 附件下载并支持 Range', async () => {
+test('iPhone 铃声版以 m4a 附件下载并支持 Range', async () => {
   const response = await fetch(`${baseUrl}${song.ringtoneDownloadUrl}`);
   const body = Buffer.from(await response.arrayBuffer());
   assert.equal(response.status, 200);
@@ -158,8 +160,8 @@ test('iPhone 铃声版以 m4r 附件下载并支持 Range', async () => {
   assert.equal(body.length, song.ringtoneSizeBytes);
   const disposition = response.headers.get('content-disposition');
   assert.match(disposition, /^attachment;/);
-  assert.match(disposition, /filename="niuma-richang\.m4r"/);
-  assert.match(disposition, /filename\*=UTF-8''%E7%89%9B%E9%A9%AC%E6%97%A5%E5%B8%B8\.m4r/);
+  assert.match(disposition, /filename="niuma-richang\.m4a"/);
+  assert.match(disposition, /filename\*=UTF-8''%E7%89%9B%E9%A9%AC%E6%97%A5%E5%B8%B8\.m4a/);
 
   const range = await fetch(`${baseUrl}${song.ringtoneDownloadUrl}`, {
     method: 'HEAD',
