@@ -45,6 +45,7 @@ test('首页返回 HTML 并带基础安全响应头', async () => {
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
   assert.match(html, /彩铃铺子/);
+  assert.match(html, /来电显示/);
   assert.match(html, /\/app\.js/);
 });
 
@@ -52,6 +53,11 @@ test('静态资源可访问，且不能越权读取项目文件', async () => {
   const js = await fetch(`${baseUrl}/app.js`);
   assert.equal(js.status, 200);
   assert.match(js.headers.get('content-type'), /javascript/);
+
+  const font = await fetch(`${baseUrl}/assets/fonts/SmileySans-Oblique.ttf.woff2`, { method: 'HEAD' });
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get('content-type'), 'font/woff2');
+  assert.match(font.headers.get('cache-control'), /max-age/);
 
   const traversal = await fetch(`${baseUrl}/%2e%2e%2fserver.js`);
   assert.equal(traversal.status, 404);

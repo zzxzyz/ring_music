@@ -4,41 +4,52 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-  const audio = $('#audio');
-  const songList = $('#song-list');
-  const toastEl = $('#toast');
-  const stage = $('[data-stage]');
-  const heroPlayButton = $('[data-featured-play]');
-  const heroDownloadLink = $('[data-featured-download]');
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  // 由《牛马日常.mp3》按 48 段 RMS 音量生成的真实波形轮廓（最矮 20%，最高 100%）
+  const WAVEFORM = [
+    0.27, 0.32, 0.44, 0.39, 0.4, 0.43, 0.43, 0.43, 0.42, 0.48, 0.4, 0.46, 0.38, 0.26, 0.58, 0.67,
+    0.75, 0.67, 0.74, 0.58, 0.38, 0.52, 0.67, 0.66, 0.65, 0.73, 0.57, 0.32, 0.46, 0.79, 0.75, 0.8,
+    0.77, 0.86, 0.77, 1, 0.92, 0.96, 0.53, 0.2, 0.23, 0.24, 0.32, 0.47, 0.45, 0.54, 0.52, 0.41,
+  ];
 
-  const ICONS = {
-    play: '<svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.2 5.6v12.8a1 1 0 0 0 1.54.84l9.6-6.4a1 1 0 0 0 0-1.68l-9.6-6.4a1 1 0 0 0-1.54.84Z"/></svg>',
-    pause: '<svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>',
-    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>',
+  const PHASE_COPY = {
+    idle: { status: '正在响铃', answer: '接听试听', hero: '先听一遍' },
+    playing: { status: '通话中', answer: '暂停', hero: '暂停试听' },
+    paused: { status: '已暂停', answer: '继续试听', hero: '继续试听' },
+    ended: { status: '通话结束', answer: '再听一遍', hero: '再听一遍' },
   };
 
+  const audio = $('#audio');
+  const stage = $('[data-stage]');
+  const answerButton = $('[data-action="play"]');
+  const answerLabel = $('[data-answer-label]', answerButton);
+  const heroPlayButton = $('[data-featured-play]');
+  const heroPlayLabel = $('[data-featured-play-label]', heroPlayButton);
+  const progress = $('[data-progress]');
+  const callStatus = $('[data-call-status]');
+  const callName = $('[data-call-name]');
+  const callDesc = $('[data-call-desc]');
+  const callAvatar = $('[data-call-avatar]');
+  const callFormat = $('[data-call-format]');
+  const waveform = $('[data-waveform]');
+  const currentLabel = $('[data-current]');
+  const durationLabel = $('[data-duration]');
+  const durationFact = $('[data-featured-duration]');
+  const sizeFact = $('[data-featured-size]');
+  const plainTitle = $('[data-featured-title-plain]');
+  const retryButton = $('[data-action="retry"]');
+  const downloadLinks = $$('[data-download]');
+  const toastEl = $('#toast');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
   const state = {
-    songs: [],
-    songMap: new Map(),
-    currentSongId: null,
-    isPlaying: false,
+    song: null,
+    mode: 'loading', // loading | ready | error | empty
+    phase: 'idle', // idle | playing | paused | ended
+    metaReady: false,
     loadToken: 0,
   };
 
   let toastTimer = 0;
-
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, (char) => {
-      switch (char) {
-        case '&': return '&amp;';
-        case '<': return '&lt;';
-        case '>': return '&gt;';
-        case '"': return '&quot;';
-        default: return '&#39;';
-      }
-    });
-  }
 
   function formatTime(seconds) {
     const value = Number(seconds);
@@ -56,234 +67,166 @@
     return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function splitTitle(title) {
-    const chars = Array.from(String(title));
-    if (chars.length < 3) return [String(title), ''];
-    const mid = Math.ceil(chars.length / 2);
-    return [chars.slice(0, mid).join(''), chars.slice(mid).join('')];
-  }
-
-  function coverTitleHtml(title) {
-    const [first, second] = splitTitle(title);
-    return second ? `${escapeHtml(first)}<br>${escapeHtml(second)}` : escapeHtml(first);
-  }
-
   function showToast(message) {
     window.clearTimeout(toastTimer);
     toastEl.textContent = message;
     toastEl.hidden = false;
     toastTimer = window.setTimeout(() => {
       toastEl.hidden = true;
-    }, 3400);
+    }, 3600);
   }
 
-  function announceDownload(song) {
-    showToast(`已开始下载《${song.title}》，下载完成后按下方教程设置铃声。`);
+  function buildWaveform() {
+    const fragment = document.createDocumentFragment();
+    WAVEFORM.forEach((value, index) => {
+      const bar = document.createElement('span');
+      bar.className = 'wave-bar';
+      bar.style.height = `${Math.round(value * 100)}%`;
+      bar.style.animationDelay = `${(-((index * 7) % 13) * 0.06).toFixed(2)}s`;
+      fragment.appendChild(bar);
+    });
+    waveform.replaceChildren(fragment);
   }
 
-  function songCardTemplate(song, index, total) {
-    const number = String(index + 1).padStart(2, '0');
-    const title = escapeHtml(song.title);
-    const subtitle = escapeHtml(song.subtitle || '彩铃铺子精选铃声');
-    const tags = song.tags.length
-      ? `<ul class="tag-list" aria-label="铃声标签">${song.tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>`
-      : '';
-    const highlight = total === 1 ? '本期唯一' : index === 0 ? '本期推荐' : '';
-    const duration = Math.max(1, Number(song.durationSeconds) || 1);
-
-    return `
-      <article class="player-card" data-song-id="${escapeHtml(song.id)}" aria-label="${title} 播放器">
-        <div class="player-head">
-          <div class="mini-cover" aria-hidden="true">
-            <span class="mini-cover-top">VOL.${number}</span>
-            <span class="mini-cover-title">${coverTitleHtml(song.title)}</span>
-            <span class="mini-cover-dot"></span>
-          </div>
-          <div class="player-info">
-            <div class="player-meta">
-              <span class="player-index">NO.${number}</span>
-              ${highlight ? `<span class="player-highlight">${highlight}</span>` : ''}
-            </div>
-            <h3 class="player-title">${title}</h3>
-            <p class="player-sub">${subtitle}</p>
-            ${tags}
-          </div>
-        </div>
-        <div class="player-console">
-          <div class="player-controls">
-            <button class="play-toggle" type="button" data-action="play" aria-label="播放 ${title}" aria-pressed="false">
-              ${ICONS.play}${ICONS.pause}
-            </button>
-            <div class="player-timeline">
-              <div class="time-row">
-                <span class="time-current" data-current>00:00</span>
-                <span class="time-total" data-duration>${formatTime(duration)}</span>
-              </div>
-              <input class="progress" type="range" min="0" max="${duration}" step="0.1" value="0" data-progress aria-label="播放进度：${title}" disabled>
-            </div>
-          </div>
-          <div class="player-actions">
-            <span class="player-format">MP3 · ${formatSize(song.sizeBytes)} · 完整版</span>
-            <a class="btn btn-primary" href="${escapeHtml(song.downloadUrl)}" data-download>
-              ${ICONS.download}
-              <span>下载 MP3</span>
-            </a>
-          </div>
-        </div>
-      </article>`;
-  }
-
-  function getCard(songId) {
-    if (!songId) return null;
-    return $$('.player-card', songList).find((card) => card.dataset.songId === songId) || null;
-  }
-
-  function renderTime(card, current, duration) {
-    if (!card) return;
-    const progress = $('[data-progress]', card);
-    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
-    const clamped = Math.min(Math.max(Number(current) || 0, 0), safeDuration || 0);
-    const ratio = safeDuration > 0 ? clamped / safeDuration : 0;
+  function renderTime(current, duration) {
+    const fallbackMax = Number(progress.max) || 0;
+    const max = Number.isFinite(duration) && duration > 0 ? duration : fallbackMax;
+    const clamped = Math.min(Math.max(Number(current) || 0, 0), max || 0);
+    const ratio = max > 0 ? clamped / max : 0;
     progress.value = String(clamped);
     progress.style.setProperty('--progress', `${(ratio * 100).toFixed(2)}%`);
-    $('[data-current]', card).textContent = formatTime(clamped);
+    currentLabel.textContent = formatTime(clamped);
   }
 
-  function resetCardProgress(card, song) {
-    if (!card) return;
-    const duration = Math.max(1, Number(song && song.durationSeconds) || 1);
-    const progress = $('[data-progress]', card);
-    progress.max = String(duration);
+  function resetProgress() {
     progress.value = '0';
-    progress.disabled = true;
     progress.style.setProperty('--progress', '0%');
-    $('[data-current]', card).textContent = '00:00';
-    $('[data-duration]', card).textContent = formatTime(duration);
+    currentLabel.textContent = '00:00';
   }
 
-  function syncPlayerUI() {
-    $$('.player-card', songList).forEach((card) => {
-      const song = state.songMap.get(card.dataset.songId);
-      const isActive = card.dataset.songId === state.currentSongId;
-      const playing = isActive && state.isPlaying;
-      card.classList.toggle('is-playing', playing);
-      const playButton = $('.play-toggle', card);
-      const title = song ? song.title : '';
-      playButton.setAttribute('aria-pressed', String(playing));
-      if (playing) {
-        playButton.setAttribute('aria-label', `暂停 ${title}`);
-      } else if (isActive && audio.ended) {
-        playButton.setAttribute('aria-label', `重新播放 ${title}`);
+  function setDownloadLinksDisabled(disabled) {
+    downloadLinks.forEach((link) => {
+      if (disabled) {
+        link.setAttribute('aria-disabled', 'true');
+        link.setAttribute('tabindex', '-1');
       } else {
-        playButton.setAttribute('aria-label', `播放 ${title}`);
+        link.removeAttribute('aria-disabled');
+        link.removeAttribute('tabindex');
       }
     });
-
-    const featured = state.songs[0] || null;
-    const featuredActive = Boolean(featured && state.currentSongId === featured.id);
-    const featuredPlaying = Boolean(featuredActive && state.isPlaying);
-    const playLabel = $('[data-featured-play-label]', heroPlayButton);
-    const nowTitle = $('[data-now-title]');
-    const nowSub = $('[data-now-sub]');
-
-    stage.classList.toggle('is-playing', featuredPlaying);
-    heroPlayButton.classList.toggle('is-playing', featuredPlaying);
-    heroPlayButton.setAttribute('aria-pressed', String(featuredPlaying));
-
-    if (!featured) {
-      heroPlayButton.setAttribute('aria-label', '在线试听');
-      return;
-    }
-
-    const hasProgress = featuredActive && audio.currentTime > 0.05 && !audio.ended;
-    heroPlayButton.setAttribute('aria-label', featuredPlaying ? `暂停试听《${featured.title}》` : `在线试听《${featured.title}》`);
-    if (featuredPlaying) {
-      playLabel.textContent = '暂停试听';
-    } else if (featuredActive && audio.ended) {
-      playLabel.textContent = '重新试听';
-    } else if (hasProgress) {
-      playLabel.textContent = '继续试听';
-    } else {
-      playLabel.textContent = '在线试听';
-    }
-
-    nowSub.textContent = `《${featured.title}》`;
-    if (featuredPlaying) {
-      nowTitle.textContent = '正在播放';
-    } else if (featuredActive && audio.ended) {
-      nowTitle.textContent = '播放完毕';
-    } else if (hasProgress) {
-      nowTitle.textContent = '已暂停';
-    } else {
-      nowTitle.textContent = '点击试听';
-    }
   }
 
-  async function playSong(song) {
-    if (!song) return;
-    const card = getCard(song.id);
+  function syncUI() {
+    const ready = state.mode === 'ready' && Boolean(state.song);
+    let status = '正在连接…';
+    let answerText = '接听试听';
+    let heroText = '先听一遍';
+    let visualState = 'idle';
+    let answerAria = '暂无可用铃声';
+    let heroAria = '暂无可用铃声';
 
-    if (state.currentSongId !== song.id) {
-      const previousSong = state.songMap.get(state.currentSongId);
-      if (previousSong) resetCardProgress(getCard(previousSong.id), previousSong);
-      state.currentSongId = song.id;
-      state.isPlaying = false;
-      audio.src = song.streamUrl;
-      audio.load();
-      resetCardProgress(card, song);
-      syncPlayerUI();
-    } else if (audio.ended) {
-      audio.currentTime = 0;
-      renderTime(card, 0, audio.duration || song.durationSeconds);
-      syncPlayerUI();
-    }
-
-    try {
-      await audio.play();
-    } catch (error) {
-      if (error && error.name === 'AbortError') return;
-      if (state.currentSongId === song.id) {
-        state.isPlaying = false;
-        syncPlayerUI();
+    if (state.mode === 'error') {
+      status = '连接失败';
+      visualState = 'off';
+    } else if (state.mode === 'empty') {
+      status = '等待上新';
+      visualState = 'off';
+    } else if (ready) {
+      const copy = PHASE_COPY[state.phase] || PHASE_COPY.idle;
+      const title = state.song.title;
+      status = copy.status;
+      answerText = copy.answer;
+      heroText = copy.hero;
+      visualState = state.phase;
+      if (state.phase === 'playing') {
+        answerAria = `暂停《${title}》`;
+        heroAria = `暂停试听《${title}》`;
+      } else if (state.phase === 'paused') {
+        answerAria = `继续播放《${title}》`;
+        heroAria = `继续试听《${title}》`;
+      } else if (state.phase === 'ended') {
+        answerAria = `重新播放《${title}》`;
+        heroAria = `重新试听《${title}》`;
+      } else {
+        answerAria = `接听并播放《${title}》`;
+        heroAria = `先听一遍《${title}》`;
       }
-      showToast('播放失败了，请稍后再点一次试试。');
     }
+
+    const playing = ready && state.phase === 'playing';
+    stage.dataset.state = visualState;
+    callStatus.textContent = status;
+    answerLabel.textContent = answerText;
+    heroPlayLabel.textContent = heroText;
+    answerButton.disabled = !ready;
+    heroPlayButton.disabled = !ready;
+    progress.disabled = !(ready && state.metaReady);
+    answerButton.classList.toggle('is-playing', playing);
+    heroPlayButton.classList.toggle('is-playing', playing);
+    answerButton.setAttribute('aria-label', answerAria);
+    heroPlayButton.setAttribute('aria-label', heroAria);
+    retryButton.hidden = state.mode !== 'error';
   }
 
-  function pausePlayback() {
-    state.isPlaying = false;
+  function applySong(song) {
+    const title = song.title;
+    const size = formatSize(song.sizeBytes);
+    const durationSec = Number(song.durationSeconds) > 0 ? Number(song.durationSeconds) : 1;
+
+    state.song = song;
+    state.metaReady = false;
+
+    if (plainTitle) plainTitle.textContent = title;
+    callName.textContent = title;
+    callDesc.textContent = song.subtitle || '彩铃铺子精选铃声';
+    callAvatar.textContent = Array.from(title)[0] || '铃';
+    durationFact.textContent = formatTime(durationSec);
+    sizeFact.textContent = size;
+    callFormat.textContent = `MP3 铃声，${size}`;
+    durationLabel.textContent = formatTime(durationSec);
+    progress.max = String(durationSec);
+    progress.setAttribute('aria-label', `播放进度：${title}`);
+
+    downloadLinks.forEach((link) => {
+      link.href = song.downloadUrl;
+    });
+    setDownloadLinksDisabled(false);
+    document.title = `彩铃铺子 · 把《${title}》设成来电铃声`;
+
+    resetProgress();
+    audio.src = song.streamUrl;
+    audio.load();
+  }
+
+  function showUnavailable(mode, name, desc) {
+    state.song = null;
+    state.mode = mode;
+    state.phase = 'idle';
+    state.metaReady = false;
+
+    callName.textContent = name;
+    callDesc.textContent = desc;
+    callAvatar.textContent = mode === 'empty' ? '铃' : '!';
+    callFormat.textContent = '暂时没有可下载的铃声';
+    durationLabel.textContent = '--:--';
+    progress.disabled = true;
+    resetProgress();
+    setDownloadLinksDisabled(true);
+
     audio.pause();
-    syncPlayerUI();
-  }
-
-  function applyFeatured(song) {
-    if (!song) return;
-    $('[data-featured-title]').textContent = `《${song.title}》`;
-    const plainTitle = $('[data-featured-title-plain]');
-    if (plainTitle) plainTitle.textContent = song.title;
-    $('[data-featured-duration]').textContent = formatTime(song.durationSeconds);
-    $('[data-featured-size]').textContent = formatSize(song.sizeBytes);
-    heroDownloadLink.href = song.downloadUrl;
-    heroDownloadLink.setAttribute('aria-label', `免费下载《${song.title}》MP3`);
-    document.title = `彩铃铺子 · 把《${song.title}》设成来电铃声`;
-  }
-
-  function applyCounts(count) {
-    $$('[data-count-label]').forEach((el) => {
-      el.textContent = count > 0 ? `在架 ${count} 首` : '待上新';
-    });
-    $$('[data-footer-count]').forEach((el) => {
-      el.textContent = String(count);
-    });
-    const stagePill = $('[data-stage-pill]');
-    if (stagePill) {
-      stagePill.textContent = count === 1 ? '本期上新 · 仅 1 首' : `本期上新 · 共 ${count} 首`;
-    }
+    audio.removeAttribute('src');
+    audio.load();
+    syncUI();
   }
 
   async function loadSongs() {
     const token = ++state.loadToken;
-    songList.innerHTML = '<p class="song-status" role="status">铃声加载中…</p>';
+    const wasError = state.mode === 'error';
+    state.mode = 'loading';
+    state.phase = 'idle';
+    state.metaReady = false;
+    if (wasError) callDesc.textContent = '正在重新连接铃声信息…';
+    syncUI();
 
     try {
       const response = await fetch('/api/songs', { headers: { Accept: 'application/json' } });
@@ -292,158 +235,152 @@
       if (token !== state.loadToken) return;
 
       const songs = Array.isArray(data.songs) ? data.songs : [];
-      state.songs = songs;
-      state.songMap = new Map(songs.map((song) => [song.id, song]));
-
       if (songs.length === 0) {
-        state.currentSongId = null;
-        state.isPlaying = false;
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-        songList.innerHTML = '<p class="song-status" role="status">新铃声正在路上，敬请期待。</p>';
-        applyCounts(0);
-        syncPlayerUI();
+        showUnavailable('empty', '新铃声准备中', '小店正在挑选下一首，先收藏本页。');
         return;
       }
 
-      applyFeatured(songs[0]);
-      applyCounts(songs.length);
-      songList.innerHTML = songs.map((song, index) => songCardTemplate(song, index, songs.length)).join('');
-
-      if (state.currentSongId && !state.songMap.has(state.currentSongId)) {
-        state.currentSongId = null;
-        state.isPlaying = false;
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
-      }
-      syncPlayerUI();
+      applySong(songs[0]);
+      state.mode = 'ready';
+      state.phase = 'idle';
+      syncUI();
     } catch (error) {
       if (token !== state.loadToken) return;
-      songList.innerHTML = `
-        <div class="song-status song-error" role="alert">
-          <p>铃声加载失败了，请确认服务已启动后再试。</p>
-          <button class="btn btn-ghost" type="button" data-action="retry">重新加载</button>
-        </div>`;
+      showUnavailable('error', '加载失败', '没能取到铃声信息，请确认服务已启动后重试。');
     }
   }
 
-  heroPlayButton.addEventListener('click', () => {
-    const featured = state.songs[0];
-    if (!featured) {
-      showToast('铃声还在准备中，请稍后再试。');
+  function isStageInView() {
+    const rect = stage.getBoundingClientRect();
+    return rect.top < window.innerHeight * 0.8 && rect.bottom > 120;
+  }
+
+  async function togglePlayback({ scroll = false } = {}) {
+    if (state.mode !== 'ready' || !state.song) {
+      if (state.mode === 'error') showToast('铃声还没加载好，请点「重新加载」再试。');
+      else if (state.mode === 'empty') showToast('新铃声还在准备中，再等等。');
       return;
     }
-    if (state.currentSongId === featured.id && state.isPlaying) {
-      pausePlayback();
+
+    if (state.phase === 'playing') {
+      state.phase = 'paused';
+      syncUI();
+      audio.pause();
       return;
     }
-    const songsSection = document.getElementById('songs');
-    songsSection.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
-    playSong(featured);
-  });
 
-  heroDownloadLink.addEventListener('click', () => {
-    const featured = state.songs[0];
-    if (featured && heroDownloadLink.getAttribute('href') === featured.downloadUrl) {
-      announceDownload(featured);
+    if (scroll && !isStageInView()) {
+      stage.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'center' });
     }
-  });
 
-  songList.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (!target) return;
+    const maxDuration = audio.duration || state.song.durationSeconds;
+    if (state.phase === 'ended' || audio.ended) {
+      audio.currentTime = 0;
+      renderTime(0, maxDuration);
+    }
 
-    const playButton = target.closest('[data-action="play"]');
-    if (playButton) {
-      const card = playButton.closest('.player-card');
-      const song = card ? state.songMap.get(card.dataset.songId) : null;
-      if (!song) return;
-      if (state.currentSongId === song.id && state.isPlaying) {
-        pausePlayback();
-      } else {
-        playSong(song);
+    const previousPhase = state.phase;
+    state.phase = 'playing';
+    syncUI();
+
+    try {
+      await audio.play();
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      if (state.mode === 'ready') {
+        state.phase = audio.currentTime > 0 ? 'paused' : previousPhase === 'ended' ? 'ended' : 'idle';
+        syncUI();
+        showToast('播放失败了，请稍后再点一次试试。');
       }
-      return;
     }
+  }
 
-    const retryButton = target.closest('[data-action="retry"]');
-    if (retryButton) {
-      loadSongs();
-      return;
-    }
-
-    const downloadLink = target.closest('[data-download]');
-    if (downloadLink) {
-      const card = downloadLink.closest('.player-card');
-      const song = card ? state.songMap.get(card.dataset.songId) : null;
-      if (song) announceDownload(song);
-    }
+  answerButton.addEventListener('click', () => {
+    togglePlayback();
   });
 
-  songList.addEventListener('input', (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || !target.matches('[data-progress]')) return;
-    const card = target.closest('.player-card');
-    if (!card || card.dataset.songId !== state.currentSongId) return;
-    if (audio.readyState < 1) return;
+  heroPlayButton.addEventListener('click', () => {
+    togglePlayback({ scroll: true });
+  });
 
-    const value = Number(target.value);
+  retryButton.addEventListener('click', () => {
+    loadSongs();
+  });
+
+  progress.addEventListener('input', () => {
+    if (state.mode !== 'ready' || !state.metaReady) return;
+    const value = Number(progress.value);
     if (!Number.isFinite(value)) return;
     audio.currentTime = value;
-    renderTime(card, value, audio.duration);
-    if (audio.paused) syncPlayerUI();
+    renderTime(value, audio.duration || Number(progress.max));
+    if (state.phase !== 'playing') {
+      state.phase = value > 0.05 ? 'paused' : 'idle';
+      syncUI();
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const link = target.closest('[data-download]');
+    if (!link) return;
+    if (link.getAttribute('aria-disabled') === 'true') {
+      event.preventDefault();
+      return;
+    }
+    if (state.mode === 'ready' && state.song) {
+      showToast(`已开始下载《${state.song.title}》MP3。下载完成后，按下面的方法设成铃声。`);
+    }
   });
 
   audio.addEventListener('loadedmetadata', () => {
-    if (!state.currentSongId) return;
-    const card = getCard(state.currentSongId);
-    const song = state.songMap.get(state.currentSongId);
-    if (!card) return;
+    if (!state.song) return;
     const trackDuration = Number.isFinite(audio.duration) && audio.duration > 0
       ? audio.duration
-      : (song && song.durationSeconds) || 0;
-    const progress = $('[data-progress]', card);
+      : Number(state.song.durationSeconds) || 0;
     if (trackDuration > 0) {
       progress.max = String(trackDuration);
-      $('[data-duration]', card).textContent = formatTime(trackDuration);
+      durationLabel.textContent = formatTime(trackDuration);
     }
-    progress.disabled = false;
-    renderTime(card, audio.currentTime, trackDuration);
+    state.metaReady = true;
+    renderTime(audio.currentTime, trackDuration);
+    syncUI();
   });
 
   audio.addEventListener('play', () => {
-    state.isPlaying = true;
-    syncPlayerUI();
+    if (state.mode !== 'ready') return;
+    state.phase = 'playing';
+    syncUI();
   });
 
   audio.addEventListener('pause', () => {
-    if (!audio.paused || audio.ended) return;
-    state.isPlaying = false;
-    syncPlayerUI();
+    if (state.mode !== 'ready' || state.phase !== 'playing') return;
+    if (audio.paused && !audio.ended) {
+      state.phase = 'paused';
+      syncUI();
+    }
   });
 
   audio.addEventListener('timeupdate', () => {
-    if (!state.currentSongId || !Number.isFinite(audio.duration)) return;
-    renderTime(getCard(state.currentSongId), audio.currentTime, audio.duration);
+    if (state.mode !== 'ready' || !Number.isFinite(audio.duration)) return;
+    renderTime(audio.currentTime, audio.duration);
   });
 
   audio.addEventListener('ended', () => {
-    state.isPlaying = false;
-    const card = getCard(state.currentSongId);
-    if (card && Number.isFinite(audio.duration)) {
-      renderTime(card, audio.duration, audio.duration);
-    }
-    syncPlayerUI();
+    if (state.mode !== 'ready') return;
+    state.phase = 'ended';
+    if (Number.isFinite(audio.duration)) renderTime(audio.duration, audio.duration);
+    syncUI();
   });
 
   audio.addEventListener('error', () => {
-    if (!state.currentSongId || !audio.error) return;
-    state.isPlaying = false;
-    syncPlayerUI();
+    if (!state.song || !audio.error) return;
+    state.phase = audio.currentTime > 0 ? 'paused' : 'idle';
+    syncUI();
     showToast('音频加载失败了，请检查网络后再试。');
   });
 
+  buildWaveform();
+  syncUI();
   loadSongs();
 })();
