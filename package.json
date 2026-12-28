@@ -1,0 +1,15 @@
+{
+  "name": "ring-music",
+  "version": "1.0.0",
+  "private": true,
+  "description": "彩铃铺子：一个简单的彩铃试听与下载网站",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
