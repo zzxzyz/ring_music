@@ -46,6 +46,10 @@ test('首页返回 HTML 并带基础安全响应头', async () => {
   assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
   assert.match(html, /彩铃铺子/);
   assert.match(html, /来电显示/);
+  assert.match(html, /rel="canonical" href="https:\/\/music\.ixriver\.com\/"/);
+  assert.match(html, /music\.ixriver\.com/);
+  assert.match(html, /粤ICP备2022100634号-1/);
+  assert.match(html, /Copyright © 2026 - IXRIVER\. All Rights Reserved\. 版权所有/);
   assert.match(html, /\/app\.js/);
 });
 
